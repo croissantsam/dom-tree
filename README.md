@@ -30,6 +30,30 @@ build. The test parses the input into a `Document` and compares the tree dump.
 
 The suite is pinned. `tests/tree-construction/WPT-REVISION` names the revision.
 
+## Speed and memory against other trees
+
+`bench/` parses the same inputs into three trees and keeps them. Run it with:
+
+    cd bench && cargo run --release
+
+Release build, best pass of a one second run, on an Apple Silicon laptop.
+
+| Workload | dom-tree | html5ever + rcdom | scraper + ego-tree |
+|---|---:|---:|---:|
+| 1,973 WPT cases, us/case | 0.80 | 1.33 | 1.27 |
+| news article, 78 KiB, us/case | 910 | 1,243 | 1,071 |
+| 1,973 WPT cases, kept bytes/case | 918 | 1,333 | 1,485 |
+| news article, kept bytes/case | 829,884 | 1,414,248 | 1,237,120 |
+
+| Read on the news article | dom-tree | rcdom |
+|---|---:|---:|
+| attribute by name, ns | 3 | 2 |
+| children of a node, ns | 1 | 1 |
+
+Each parser builds its own tree, so the first table measures the cost to parse
+and keep a document, not the tree alone. `rcdom` reads an attribute through a
+`RefCell`, which is the cost its user pays.
+
 ## What it does not do
 
 - No mutations from script, no events, no selectors. Those need a page.

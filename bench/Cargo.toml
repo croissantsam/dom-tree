@@ -1,0 +1,21 @@
+[package]
+name = "dom-bench"
+description = "Benchmark of dom-tree against other Rust DOM trees."
+version = "0.0.0"
+edition = "2024"
+# The same minimum as the crate, so clippy does not suggest `let` chains.
+rust-version = "1.85"
+publish = false
+
+# A separate workspace: the benchmark is not part of the crate build.
+[workspace]
+
+[dependencies]
+dom-tree = { path = ".." }
+html5ever = "0.40"
+markup5ever_rcdom = "0.40"
+scraper = "0.29"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
