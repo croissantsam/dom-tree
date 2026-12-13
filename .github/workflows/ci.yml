@@ -94,12 +94,21 @@ jobs:
           next="${{ steps.version.outputs.next }}"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          # The lock file of a library is not tracked, so only the manifest moves.
-          git add Cargo.toml
-          git commit -m "release: v$next"
-          git push origin HEAD:main
-          git tag "v$next"
-          git push origin "v$next"
+          # The first publish takes the declared version, so the manifest can
+          # already say it. The tag is then the only thing that moves.
+          if git diff --quiet -- Cargo.toml; then
+            echo "the manifest already says $next"
+          else
+            git add Cargo.toml
+            git commit -m "release: v$next"
+            git push origin HEAD:main
+          fi
+          if git rev-parse -q --verify "refs/tags/v$next" > /dev/null; then
+            echo "the tag v$next already exists"
+          else
+            git tag "v$next"
+            git push origin "v$next"
+          fi
       - name: Publish the crate
         env:
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
