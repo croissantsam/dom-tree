@@ -36,12 +36,14 @@ const RUN_SECONDS: f64 = 1.0;
 struct CountingAllocator;
 
 static CURRENT: AtomicUsize = AtomicUsize::new(0);
+static PEAK: AtomicUsize = AtomicUsize::new(0);
 
 unsafe impl GlobalAlloc for CountingAllocator {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         let pointer = unsafe { System.alloc(layout) };
         if !pointer.is_null() {
-            CURRENT.fetch_add(layout.size(), Ordering::Relaxed);
+            let current = CURRENT.fetch_add(layout.size(), Ordering::Relaxed) + layout.size();
+            PEAK.fetch_max(current, Ordering::Relaxed);
         }
         pointer
     }
@@ -55,7 +57,10 @@ unsafe impl GlobalAlloc for CountingAllocator {
         let new_pointer = unsafe { System.realloc(pointer, layout, new_size) };
         if !new_pointer.is_null() {
             if new_size >= layout.size() {
-                CURRENT.fetch_add(new_size - layout.size(), Ordering::Relaxed);
+                let current = CURRENT.fetch_add(new_size - layout.size(), Ordering::Relaxed)
+                    + new_size
+                    - layout.size();
+                PEAK.fetch_max(current, Ordering::Relaxed);
             } else {
                 CURRENT.fetch_sub(layout.size() - new_size, Ordering::Relaxed);
             }
@@ -105,15 +110,37 @@ fn measure(workload: &Workload, mut run: impl FnMut(&str)) -> (f64, f64) {
     (seconds / cases * 1e6, bytes / seconds / 1_000_000.0)
 }
 
-/// Returns the bytes that stay allocated while `run` holds its results.
-fn kept<T>(cases: usize, run: impl FnOnce() -> T) -> usize {
+/// Returns the bytes that stay allocated while `run` holds its results, and
+/// the highest number the allocator saw, both per case.
+fn memory<T>(cases: usize, run: impl FnOnce() -> T) -> (usize, usize) {
     let before = CURRENT.load(Ordering::Relaxed);
+    PEAK.store(before, Ordering::Relaxed);
     let value = run();
     let after = CURRENT.load(Ordering::Relaxed);
-    let per_case = after.saturating_sub(before) / cases.max(1);
+    let peak = PEAK.load(Ordering::Relaxed);
+    let cases = cases.max(1);
+    let answer = (
+        after.saturating_sub(before) / cases,
+        peak.saturating_sub(before) / cases,
+    );
     black_box(&value);
     drop(value);
-    per_case
+    answer
+}
+
+/// Number of repetitions of one measurement. The middle value is the answer,
+/// and the gap between the fastest and the slowest says how much the machine
+/// moved.
+const REPETITIONS: usize = 3;
+
+/// Runs `measure` a few times and returns the middle case time and the spread
+/// between the fastest and the slowest run, in percent.
+fn repeat(mut run: impl FnMut() -> f64) -> (f64, f64) {
+    let mut values: Vec<f64> = (0..REPETITIONS).map(|_| run()).collect();
+    values.sort_by(|left, right| left.total_cmp(right));
+    let middle = values[values.len() / 2];
+    let spread = (values[values.len() - 1] - values[0]) / middle * 100.0;
+    (middle, spread)
 }
 
 fn report(workload: &Workload) {
@@ -124,35 +151,44 @@ fn report(workload: &Workload) {
         workload.bytes() as f64 / 1024.0
     );
     println!();
-    println!("| Tree | us/case | MB/s |");
-    println!("|---|---:|---:|");
-    let (ours, _) = measure(workload, |input| {
-        let document = dom_tree::parse_document(input);
-        black_box(&document);
+    println!("| Tree | us/case | MB/s | spread |");
+    println!("|---|---:|---:|---:|");
+    let (ours, ours_spread) = repeat(|| {
+        measure(workload, |input| {
+            let document = dom_tree::parse_document(input);
+            black_box(&document);
+        })
+        .0
     });
-    let (rc, _) = measure(workload, |input| {
-        let document = parse_document(RcDom::default(), ParseOpts::default()).one(input);
-        black_box(&document);
+    let (rc, rc_spread) = repeat(|| {
+        measure(workload, |input| {
+            let document = parse_document(RcDom::default(), ParseOpts::default()).one(input);
+            black_box(&document);
+        })
+        .0
     });
-    let (scraper, _) = measure(workload, |input| {
-        let document = scraper::Html::parse_document(input);
-        black_box(&document);
+    let (scraper, scraper_spread) = repeat(|| {
+        measure(workload, |input| {
+            let document = scraper::Html::parse_document(input);
+            black_box(&document);
+        })
+        .0
     });
-    for (name, micros) in [
-        ("dom-tree + html5lib-parser", ours),
-        ("html5ever + rcdom", rc),
-        ("scraper + ego-tree", scraper),
+    for (name, micros, spread) in [
+        ("dom-tree + html5lib-parser", ours, ours_spread),
+        ("html5ever + rcdom", rc, rc_spread),
+        ("scraper + ego-tree", scraper, scraper_spread),
     ] {
         let bytes = workload.bytes() as f64;
         let cases = workload.inputs.len() as f64;
         println!(
-            "| {name} | {micros:.2} | {:.1} |",
+            "| {name} | {micros:.2} | {:.1} | {spread:.0}% |",
             bytes / (micros * cases / 1e6) / 1_000_000.0
         );
     }
 
     let cases = workload.inputs.len();
-    let ours = kept(cases, || {
+    let (ours_kept, ours_peak) = memory(cases, || {
         let documents: Vec<_> = workload
             .inputs
             .iter()
@@ -160,7 +196,7 @@ fn report(workload: &Workload) {
             .collect();
         documents
     });
-    let rc = kept(cases, || {
+    let (rc_kept, rc_peak) = memory(cases, || {
         let documents: Vec<_> = workload
             .inputs
             .iter()
@@ -168,7 +204,7 @@ fn report(workload: &Workload) {
             .collect();
         documents
     });
-    let scraper = kept(cases, || {
+    let (scraper_kept, scraper_peak) = memory(cases, || {
         let documents: Vec<_> = workload
             .inputs
             .iter()
@@ -177,11 +213,31 @@ fn report(workload: &Workload) {
         documents
     });
     println!();
-    println!("| Tree | kept bytes/case |");
-    println!("|---|---:|");
-    println!("| dom-tree + html5lib-parser | {ours} |");
-    println!("| html5ever + rcdom | {rc} |");
-    println!("| scraper + ego-tree | {scraper} |");
+    println!("| Tree | kept bytes/case | peak bytes/case |");
+    println!("|---|---:|---:|");
+    println!("| dom-tree + html5lib-parser | {ours_kept} | {ours_peak} |");
+    println!("| html5ever + rcdom | {rc_kept} | {rc_peak} |");
+    println!("| scraper + ego-tree | {scraper_kept} | {scraper_peak} |");
+
+    // A ratio says nothing when the machine moves more than the gap, so the
+    // verdict also names the spread of the runs.
+    let spread = ours_spread.max(rc_spread).max(scraper_spread);
+    println!();
+    println!("Verdict, run spread {spread:.0}%:");
+    for (name, micros, kept) in [
+        ("html5ever + rcdom", rc, rc_kept),
+        ("scraper + ego-tree", scraper, scraper_kept),
+    ] {
+        let faster = micros / ours;
+        let smaller = kept as f64 / ours_kept.max(1) as f64;
+        let faster_word = if faster > 1.0 { "faster" } else { "slower" };
+        let smaller_word = if smaller > 1.0 { "fewer" } else { "more" };
+        println!(
+            "- against {name}: {:.2}x {faster_word} per case, {:.2}x {smaller_word} bytes kept",
+            faster.max(1.0 / faster),
+            smaller.max(1.0 / smaller)
+        );
+    }
 }
 
 fn tree_report(workload: &Workload) {

@@ -40,10 +40,18 @@ Release build, best pass of a one second run, on an Apple Silicon laptop.
 
 | Workload | dom-tree | html5ever + rcdom | scraper + ego-tree |
 |---|---:|---:|---:|
-| 1,973 WPT cases, us/case | 0.80 | 1.33 | 1.27 |
-| news article, 78 KiB, us/case | 910 | 1,243 | 1,071 |
+| 1,973 WPT cases, us/case | 0.80 | 1.34 | 1.27 |
+| news article, 78 KiB, us/case | 914 | 1,251 | 1,075 |
 | 1,973 WPT cases, kept bytes/case | 918 | 1,333 | 1,485 |
 | news article, kept bytes/case | 829,884 | 1,414,248 | 1,237,120 |
+| news article, peak bytes/case | 830,181 | 1,415,016 | 1,237,888 |
+
+The bench runs each measurement three times and reports the middle value.
+The spread between the fastest and the slowest run is 2% or less, so a gap of
+more than 4% is real on this machine.
+
+- Against `html5ever` + `rcdom`: 1.67x faster per case, 1.45x fewer bytes kept.
+- Against `scraper` + `ego-tree`: 1.57x faster per case, 1.62x fewer bytes kept.
 
 | Read on the news article | dom-tree | rcdom |
 |---|---:|---:|
