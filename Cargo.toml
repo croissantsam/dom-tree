@@ -18,7 +18,7 @@ include = [
 ]
 
 [dependencies]
-html5lib-parser = { path = "../html5lib-parser" }
+html5lib-parser = { version = "0.1.5", path = "../html5lib-parser" }
 
 [lints.rust]
 missing_docs = "deny"
