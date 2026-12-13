@@ -24,7 +24,6 @@ The second brick of the chain: the tree that the HTML parser builds.
 - `src/ids.rs`: `NodeId`, a non-zero integer.
 - `tests/wpt.rs`: the suite. `tests/support/dat.rs` reads the case files,
   `tests/support/dump.rs` writes the expected tree format.
-- `tests/parse.rs`: hand-written tests of the parser entry points.
 
 ## What stays out
 

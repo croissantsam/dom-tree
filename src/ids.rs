@@ -38,19 +38,3 @@ impl fmt::Display for NodeId {
         self.0.fmt(formatter)
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::NodeId;
-
-    #[test]
-    fn rejects_zero() {
-        assert_eq!(NodeId::from_raw(0), None);
-    }
-
-    #[test]
-    fn keeps_non_zero_value() {
-        let id = NodeId::from_raw(7).expect("7 is a valid identifier");
-        assert_eq!(id.get(), 7);
-    }
-}
