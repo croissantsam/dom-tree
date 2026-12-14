@@ -507,6 +507,8 @@ pub enum NodeData {
     Element(Element),
     /// A text node.
     Text(String),
+    /// A CDATA section of an XML document.
+    Cdata(String),
     /// A comment node.
     Comment(String),
     /// A processing instruction node.
@@ -536,6 +538,17 @@ impl NodeData {
     pub fn as_text(&self) -> Option<&str> {
         match self {
             Self::Text(text) => Some(text),
+            _ => None,
+        }
+    }
+
+    /// Returns the data of a CDATA section, when this node is one.
+    ///
+    /// A CDATA section is character data, but the DOM gives it its own node
+    /// type, so the data keeps a kind apart from a text node.
+    pub fn as_cdata(&self) -> Option<&str> {
+        match self {
+            Self::Cdata(text) => Some(text),
             _ => None,
         }
     }

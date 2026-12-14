@@ -303,6 +303,15 @@ impl Document {
         self.insert(NodeData::Comment(text.to_owned()))
     }
 
+    /// Creates a CDATA section node.
+    ///
+    /// Only an XML document holds one, and the XML parser in `zip-dom` builds
+    /// it from `<![CDATA[ ... ]]>`. The DOM gives the section its own node type,
+    /// so it stays apart from a text node.
+    pub fn create_cdata(&mut self, text: &str) -> NodeId {
+        self.insert(NodeData::Cdata(text.to_owned()))
+    }
+
     /// Creates a doctype node.
     pub fn create_doctype(&mut self, doctype: Doctype) -> NodeId {
         self.insert(NodeData::Doctype(doctype))
@@ -514,7 +523,7 @@ impl Document {
             return Err(DomError::UnknownNode(node));
         };
         match &mut current.data {
-            NodeData::Text(data) | NodeData::Comment(data) => {
+            NodeData::Text(data) | NodeData::Comment(data) | NodeData::Cdata(data) => {
                 *data = text.to_owned();
                 Ok(())
             }
@@ -759,7 +768,7 @@ impl Document {
                 continue;
             };
             match &current_node.data {
-                NodeData::Text(text) => output.push_str(text),
+                NodeData::Text(text) | NodeData::Cdata(text) => output.push_str(text),
                 _ => {
                     for child in current_node.children.iter().rev() {
                         stack.push(*child);

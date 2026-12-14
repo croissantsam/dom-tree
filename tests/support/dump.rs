@@ -67,6 +67,12 @@ fn walk(document: &Document, id: NodeId, depth: usize, lines: &mut Vec<String>) 
         NodeData::Comment(text) => {
             let _ = write!(line, "<!-- {text} -->");
         }
+        // No html5lib case builds a CDATA section: the HTML tree builder turns
+        // one in HTML content into a comment. The XML parser does, so the dump
+        // shows it in its own notation.
+        NodeData::Cdata(text) => {
+            let _ = write!(line, "<![CDATA[{text}]]>");
+        }
         NodeData::TemplateContents => {
             let _ = write!(line, "content");
         }
