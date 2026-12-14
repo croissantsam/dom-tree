@@ -392,6 +392,30 @@ impl Document {
         Ok(())
     }
 
+    /// Detaches every child of `parent` and returns them in order.
+    ///
+    /// A document fragment inserts all of its children in one step, and
+    /// removing them one at a time shifts the list for each of them, which
+    /// costs the square of the child count. One call empties the list in one
+    /// step. A `parent` with no child gives an empty list.
+    pub fn take_children(&mut self, parent: NodeId) -> Vec<NodeId> {
+        let Some(parent_index) = index(parent) else {
+            return Vec::new();
+        };
+        let Some(parent_node) = self.nodes.get_mut(parent_index) else {
+            return Vec::new();
+        };
+        let children = std::mem::take(&mut parent_node.children);
+        for child in &children {
+            if let Some(child_index) = index(*child)
+                && let Some(child_node) = self.nodes.get_mut(child_index)
+            {
+                child_node.parent = None;
+            }
+        }
+        children
+    }
+
     /// Replaces `old_child` with `new_child` in `parent`.
     ///
     /// The new child takes the position of the old one and must be unattached.
