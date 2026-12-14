@@ -90,13 +90,17 @@ impl Attribute {
         }
     }
 
-    pub(crate) fn with_prefix(mut self, prefix: Box<str>) -> Self {
+    /// Gives the attribute a namespace prefix.
+    ///
+    /// A host that builds an attribute node from its parts, as
+    /// `setAttributeNode` does, needs the prefix apart from the local name.
+    pub fn with_prefix(mut self, prefix: Box<str>) -> Self {
         self.prefix = Some(prefix);
         self
     }
 
     /// Gives the attribute a namespace URI.
-    pub(crate) fn with_namespace(mut self, namespace: Box<str>) -> Self {
+    pub fn with_namespace(mut self, namespace: Box<str>) -> Self {
         self.namespace = Some(namespace);
         self
     }
@@ -143,6 +147,15 @@ impl Attribute {
     pub(crate) fn set_value(&mut self, value: &str) {
         self.value.clear();
         self.value.push_str(value);
+    }
+
+    /// Replaces the namespace prefix.
+    ///
+    /// A namespaced write reaches an attribute that is already there, and the
+    /// new prefix must land with the new value, so the qualified name follows
+    /// the caller.
+    pub(crate) fn set_prefix(&mut self, prefix: Option<&str>) {
+        self.prefix = prefix.map(Into::into);
     }
 
     /// Returns the attribute value.
@@ -357,7 +370,14 @@ impl Element {
         };
     }
 
-    /// Adds `attribute`, or replaces the one with the same name and prefix.
+    /// Adds `attribute`, or replaces the one in the same namespace with the
+    /// same local name.
+    ///
+    /// An element holds one attribute per namespace and local name, so two
+    /// attributes that share a local name in two namespaces stay apart, and a
+    /// new prefix replaces an old one in place. The local name compares without
+    /// case in no namespace, because an HTML attribute name is lowercase, and
+    /// exactly in a namespace, where a foreign name keeps its case.
     pub(crate) fn insert_attribute(&mut self, attribute: Attribute) {
         let existing = self
             .attributes
@@ -365,15 +385,15 @@ impl Element {
             .map(Attributes::as_slice)
             .unwrap_or_default();
         let position = existing.iter().position(|candidate| {
-            candidate.name.eq_ignore_ascii_case(attribute.name())
-                && candidate.prefix() == attribute.prefix()
+            candidate.namespace() == attribute.namespace()
+                && if attribute.namespace().is_some() {
+                    candidate.name() == attribute.name()
+                } else {
+                    candidate.name.eq_ignore_ascii_case(attribute.name())
+                }
         });
         match position {
-            Some(position) => {
-                if let Some(attributes) = self.attributes.as_deref_mut() {
-                    attributes.as_mut_slice()[position] = attribute;
-                }
-            }
+            Some(position) => self.replace_attribute(position, attribute),
             // Copying into a vector and then boxing it would allocate twice.
             // Most elements carry no attribute or one, so a box built straight
             // from the items is both smaller and faster.
@@ -392,22 +412,34 @@ impl Element {
         }
     }
 
-    /// Removes the attribute named `name`, and changes nothing when it is absent.
+    /// Replaces the attribute at `position`, so the order does not change.
+    pub(crate) fn replace_attribute(&mut self, position: usize, attribute: Attribute) {
+        if let Some(slot) = self
+            .attributes
+            .as_deref_mut()
+            .and_then(|attributes| attributes.as_mut_slice().get_mut(position))
+        {
+            *slot = attribute;
+        }
+    }
+
+    /// Removes the first attribute whose qualified name is `name`, and changes
+    /// nothing when it is absent.
+    ///
+    /// The first match decides, so two attributes that share a local name in two
+    /// namespaces lose only the one that comes first.
     pub(crate) fn remove_attribute(&mut self, name: &str) {
         let Some(attributes) = self.attributes.as_deref().map(Attributes::as_slice) else {
             return;
         };
-        if !attributes
+        let Some(position) = attributes
             .iter()
-            .any(|attribute| attribute.name.eq_ignore_ascii_case(name))
-        {
+            .position(|attribute| attribute.has_qualified_name(name))
+        else {
             return;
-        }
-        let kept: Vec<Attribute> = attributes
-            .iter()
-            .filter(|attribute| !attribute.name.eq_ignore_ascii_case(name))
-            .cloned()
-            .collect();
+        };
+        let mut kept: Vec<Attribute> = attributes.to_vec();
+        kept.remove(position);
         self.attributes = if kept.is_empty() {
             None
         } else {

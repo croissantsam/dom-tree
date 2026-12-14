@@ -576,6 +576,7 @@ impl Document {
         };
         if let Some(existing) = element.attribute_in_mut(namespace_uri, local_name) {
             existing.set_value(value);
+            existing.set_prefix(prefix);
             return Ok(());
         }
         let mut attribute = Attribute::new(local_name, value);
@@ -633,9 +634,9 @@ impl Document {
 
     /// Sets a whole attribute node on an element.
     ///
-    /// The attribute keeps the prefix and value it holds. A new attribute with
-    /// the same local name and prefix replaces the old one in place, so the
-    /// attribute order does not change.
+    /// The attribute keeps the prefix and value it holds. An attribute with the
+    /// same qualified name is replaced in place, so the attribute order does
+    /// not change, and a namespaced attribute of another namespace stays.
     pub fn set_attribute_node(
         &mut self,
         node: NodeId,
@@ -648,7 +649,14 @@ impl Document {
         let NodeData::Element(element) = &mut entry.data else {
             return Err(DomError::NotElement(node));
         };
-        element.insert_attribute(attribute);
+        let position = element
+            .attributes()
+            .iter()
+            .position(|candidate| candidate.has_qualified_name(attribute.name()));
+        match position {
+            Some(position) => element.replace_attribute(position, attribute),
+            None => element.insert_attribute(attribute),
+        }
         Ok(())
     }
 
