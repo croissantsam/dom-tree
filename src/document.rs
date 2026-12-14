@@ -64,6 +64,20 @@ impl Document {
         }
     }
 
+    /// Creates an empty tree whose root is an XML document.
+    ///
+    /// The content type is `application/xml`, so a script reads it from
+    /// [`Document::content_type`], and an element name keeps the case that the
+    /// caller gives, as an XML document requires. The XML parser in `zip-dom`
+    /// builds its tree on this root.
+    pub fn new_xml() -> Self {
+        let mut document = Self::new();
+        if let Some(root) = document.roots.first_mut() {
+            root.kind = Kind::Xml;
+        }
+        document
+    }
+
     /// Returns the document root node.
     pub fn root(&self) -> NodeId {
         self.root
