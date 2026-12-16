@@ -54,6 +54,7 @@ impl Document {
             nodes: vec![Node {
                 data: NodeData::Document,
                 parent: None,
+                position: 0,
                 children: Vec::new(),
             }],
             root,
@@ -93,6 +94,33 @@ impl Document {
         self.nodes.len()
     }
 
+    /// Returns the previous sibling of `node` in its parent's children.
+    ///
+    /// The answer is `None` when the node has no parent or is the first
+    /// child.
+    pub fn previous_sibling(&self, node: NodeId) -> Option<NodeId> {
+        self.sibling(node, false)
+    }
+
+    /// Returns the next sibling of `node` in its parent's children.
+    ///
+    /// The answer is `None` when the node has no parent or is the last child.
+    pub fn next_sibling(&self, node: NodeId) -> Option<NodeId> {
+        self.sibling(node, true)
+    }
+
+    /// Returns the previous or next sibling of `node`.
+    fn sibling(&self, node: NodeId, next: bool) -> Option<NodeId> {
+        let node = self.node(node)?;
+        let parent = self.node(node.parent()?)?;
+        let position = usize::try_from(node.position).ok()?;
+        if next {
+            parent.children.get(position.checked_add(1)?).copied()
+        } else {
+            parent.children.get(position.checked_sub(1)?).copied()
+        }
+    }
+
     /// Creates another document root in the same store.
     ///
     /// `html` picks the kind, which sets the content type and whether
@@ -107,29 +135,40 @@ impl Document {
         id
     }
 
+    /// Returns the kind of the document root `node`, or `None` when `node`
+    /// is not a document root.
+    ///
+    /// The roots are appended in increasing identifier order, so a binary
+    /// search finds the root in logarithmic time. Every tree write asks
+    /// whether a node is a root, and a linear scan over the roots of a page
+    /// that makes many documents would make each write cost one step per
+    /// document.
+    fn root_kind(&self, node: NodeId) -> Option<Kind> {
+        let index = self
+            .roots
+            .binary_search_by_key(&node.get(), |root| root.id.get())
+            .ok()?;
+        Some(self.roots[index].kind)
+    }
+
     /// Returns `true` when `node` is a document root.
     pub fn is_document_root(&self, node: NodeId) -> bool {
-        self.roots.iter().any(|root| root.id == node)
+        self.root_kind(node).is_some()
     }
 
     /// Returns `true` when `node` is a document root of an HTML document.
     pub fn is_html_document(&self, node: NodeId) -> bool {
-        self.roots
-            .iter()
-            .any(|root| root.id == node && root.kind == Kind::Html)
+        self.root_kind(node) == Some(Kind::Html)
     }
 
     /// Returns the content type of a document root.
     ///
     /// A node that is not a root returns `None`.
     pub fn content_type(&self, node: NodeId) -> Option<&'static str> {
-        self.roots
-            .iter()
-            .find(|root| root.id == node)
-            .map(|root| match root.kind {
-                Kind::Html => "text/html",
-                Kind::Xml => "application/xml",
-            })
+        self.root_kind(node).map(|kind| match kind {
+            Kind::Html => "text/html",
+            Kind::Xml => "application/xml",
+        })
     }
 
     /// Returns the top node of the tree that holds `node`.
@@ -349,8 +388,11 @@ impl Document {
     /// Only document and element nodes can receive children.
     pub fn append_child(&mut self, parent: NodeId, child: NodeId) -> Result<(), DomError> {
         let (parent_index, child_index) = self.check_attach(parent, child)?;
+        let position = self.nodes[parent_index].children.len();
+        let position = u32::try_from(position).expect("child count fits in u32");
         self.nodes[parent_index].children.push(child);
         self.nodes[child_index].parent = Some(parent);
+        self.nodes[child_index].position = position;
         Ok(())
     }
 
@@ -379,6 +421,16 @@ impl Document {
         };
         self.nodes[parent_index].children.insert(position, child);
         self.nodes[child_index].parent = Some(parent);
+        self.nodes[child_index].position =
+            u32::try_from(position).expect("child count fits in u32");
+        let len = self.nodes[parent_index].children.len();
+        for offset in position + 1..len {
+            let sibling = self.nodes[parent_index].children[offset];
+            if let Some(sibling_index) = index(sibling) {
+                self.nodes[sibling_index].position =
+                    u32::try_from(offset).expect("child count fits in u32");
+            }
+        }
         Ok(())
     }
 
@@ -395,9 +447,23 @@ impl Document {
         if self.nodes.get(child_index).is_none() {
             return Err(DomError::UnknownNode(child));
         }
-        let position = self.child_position(parent, child)?;
+        let stored = usize::try_from(self.nodes[child_index].position).unwrap_or(0);
+        let position = if self.nodes[parent_index].children.get(stored) == Some(&child) {
+            stored
+        } else {
+            self.child_position(parent, child)?
+        };
         self.nodes[parent_index].children.remove(position);
         self.nodes[child_index].parent = None;
+        self.nodes[child_index].position = 0;
+        let len = self.nodes[parent_index].children.len();
+        for offset in position..len {
+            let sibling = self.nodes[parent_index].children[offset];
+            if let Some(sibling_index) = index(sibling) {
+                self.nodes[sibling_index].position =
+                    u32::try_from(offset).expect("child count fits in u32");
+            }
+        }
         Ok(())
     }
 
@@ -420,6 +486,7 @@ impl Document {
                 && let Some(child_node) = self.nodes.get_mut(child_index)
             {
                 child_node.parent = None;
+                child_node.position = 0;
             }
         }
         children
@@ -448,7 +515,9 @@ impl Document {
         let (parent_index, new_index) = self.check_attach(parent, new_child)?;
         self.nodes[parent_index].children[position] = new_child;
         self.nodes[new_index].parent = Some(parent);
+        self.nodes[new_index].position = u32::try_from(position).expect("child count fits in u32");
         self.nodes[old_index].parent = None;
+        self.nodes[old_index].position = 0;
         Ok(())
     }
 
@@ -633,7 +702,7 @@ impl Document {
         if !namespace_uri.is_empty() {
             attribute = attribute.with_namespace(namespace_uri.into());
         }
-        element.insert_attribute(attribute);
+        element.append_attribute(attribute);
         Ok(())
     }
 
@@ -847,6 +916,7 @@ impl Document {
         self.nodes.push(Node {
             data,
             parent: None,
+            position: 0,
             children: Vec::new(),
         });
         id

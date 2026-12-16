@@ -412,6 +412,28 @@ impl Element {
         }
     }
 
+    /// Adds `attribute` at the end without merging it with another attribute.
+    ///
+    /// A namespaced write with an exact namespace and local name already
+    /// checked that no attribute matches, so a different case stays apart.
+    pub(crate) fn append_attribute(&mut self, attribute: Attribute) {
+        let existing = self
+            .attributes
+            .as_deref()
+            .map(Attributes::as_slice)
+            .unwrap_or_default();
+        self.attributes = Some(Box::new(Attributes(match existing {
+            [] => Box::new([attribute]),
+            [one] => Box::new([one.clone(), attribute]),
+            [one, two] => Box::new([one.clone(), two.clone(), attribute]),
+            _ => {
+                let mut attributes = existing.to_vec();
+                attributes.push(attribute);
+                attributes.into_boxed_slice()
+            }
+        })));
+    }
+
     /// Replaces the attribute at `position`, so the order does not change.
     pub(crate) fn replace_attribute(&mut self, position: usize, attribute: Attribute) {
         if let Some(slot) = self
@@ -594,6 +616,7 @@ impl NodeData {
 pub struct Node {
     pub(crate) data: NodeData,
     pub(crate) parent: Option<NodeId>,
+    pub(crate) position: u32,
     pub(crate) children: Vec<NodeId>,
 }
 
