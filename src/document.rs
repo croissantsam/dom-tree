@@ -263,6 +263,9 @@ impl Document {
     }
 
     /// Walks the tree under `root` in tree order and returns the first match.
+    ///
+    /// The contents fragment of a template is not part of the document tree,
+    /// so its descendants are skipped.
     fn find_in(&self, root: NodeId, matches: impl Fn(&Document, NodeId) -> bool) -> Option<NodeId> {
         let mut stack = vec![root];
         while let Some(current) = stack.pop() {
@@ -270,6 +273,9 @@ impl Document {
                 return Some(current);
             }
             if let Some(node) = self.node(current) {
+                if matches!(node.data(), NodeData::TemplateContents) {
+                    continue;
+                }
                 for child in node.children().iter().rev() {
                     stack.push(*child);
                 }
