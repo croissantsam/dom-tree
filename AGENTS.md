@@ -14,6 +14,22 @@ The second brick of the chain: the tree that the HTML parser builds.
   `html5lib-parser`.
 - Crate docs are denied when they are missing: `#![deny(missing_docs)]`.
 
+## Performance and memory
+
+The tree is one arena; keep nodes compact and avoid cloning documents or
+subtrees. Keep test data and parser state bounded. Measure a tree change with
+the html5lib suite and the parser benchmark before and after it.
+
+## Testing discipline
+
+- Run one affected html5lib case first, then the full 1,973-case suite before a
+  commit; full WPT runs stay in CI or nightly.
+- Track passed, failed, skipped and timed-out cases separately; never count a
+  skipped or scripted case as passed.
+- Never edit `tests/tree-construction`; fix the brick or record a known
+  failure.
+- Measure run time and memory when the tree or sink changes.
+
 ## Layout
 
 - `src/document.rs`: the arena, the roots and the mutations.
