@@ -32,6 +32,10 @@ impl TreeSink for Document {
         Document::root(self)
     }
 
+    fn set_quirks(&mut self, quirks: bool) {
+        self.set_quirks_mode(quirks);
+    }
+
     fn create_element(&mut self, namespace: SinkNamespace, name: &str) -> Self::Node {
         Document::create_element_in(self, dom_namespace(namespace), name)
     }

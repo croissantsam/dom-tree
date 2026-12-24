@@ -47,6 +47,7 @@ pub struct Document {
     root: NodeId,
     roots: Vec<Root>,
     revision: u64,
+    quirks: bool,
 }
 
 impl Document {
@@ -66,6 +67,7 @@ impl Document {
                 kind: Kind::Html,
             }],
             revision: 0,
+            quirks: false,
         }
     }
 
@@ -101,6 +103,16 @@ impl Document {
     /// Returns a counter that grows with every tree or attribute write.
     pub fn revision(&self) -> u64 {
         self.revision
+    }
+
+    /// Returns `true` when the HTML parser read this document in quirks mode.
+    pub fn quirks_mode(&self) -> bool {
+        self.quirks
+    }
+
+    /// Notes the quirks mode that the HTML parser gave this document.
+    pub fn set_quirks_mode(&mut self, quirks: bool) {
+        self.quirks = quirks;
     }
 
     /// Marks the tree as changed after one write.
